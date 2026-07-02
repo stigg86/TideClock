@@ -62,14 +62,17 @@ class TideClockService : LifecycleService() {
 
         lifecycleScope.launch {
             try {
+                android.util.Log.d("TideClock", "Starting widget update. appWidgetId=$appWidgetId")
                 val widgetBitmap = withContext(Dispatchers.IO) { fetchDataAndRenderWidget() }
                 if (widgetBitmap != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    android.util.Log.d("TideClock", "Widget rendered OK, updating AppWidget")
                     val appWidgetManager = AppWidgetManager.getInstance(this@TideClockService)
                     val views = RemoteViews(packageName, R.layout.widget_layout)
                     views.setImageViewBitmap(R.id.widget_image, widgetBitmap)
                     appWidgetManager.updateAppWidget(appWidgetId, views)
+                    android.util.Log.d("TideClock", "AppWidget updated successfully")
                 } else {
-                    // Render a placeholder bitmap on error
+                    android.util.Log.d("TideClock", "Widget bitmap was null")
                     val placeholder = withContext(Dispatchers.IO) { renderErrorWidget() }
                     if (placeholder != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                         val appWidgetManager = AppWidgetManager.getInstance(this@TideClockService)
@@ -79,8 +82,8 @@ class TideClockService : LifecycleService() {
                     }
                 }
             } catch (e: Exception) {
+                android.util.Log.e("TideClock", "Widget update failed", e)
                 e.printStackTrace()
-                // Last resort: try to show error widget
                 try {
                     val err = withContext(Dispatchers.IO) { renderErrorWidget() }
                     if (err != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -175,6 +178,7 @@ class TideClockService : LifecycleService() {
         val H = 400
         val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.parseColor("#071320"))
 
         // ── Background ─────────────────────────────────────────────────────────
         canvas.drawColor(Color.parseColor("#071320"))
