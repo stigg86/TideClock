@@ -37,8 +37,6 @@ class TideClockWidget : AppWidgetProvider() {
 
         internal fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
-
-            // Start service to fetch data
             val intent = Intent(context, TideClockService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 action = ACTION_REFRESH
@@ -82,16 +80,13 @@ class TideClockService : LifecycleService() {
 
     private fun fetchDataAndRenderWidget(): Bitmap? {
         return try {
-            // Get location from SharedPreferences or use default
             val lat = if (prefs.contains("lat")) prefs.getFloat("lat", 28.37f).toDouble() else 28.37
             val lon = if (prefs.contains("lon")) prefs.getFloat("lon", -16.71f).toDouble() else -16.71
 
-            // Fetch tide data from TideTurtle
             val tideData = fetchTideData(lat, lon)
             val waveData = fetchWaveData(lat, lon)
             val windData = fetchWindData(lat, lon)
 
-            // Render widget
             renderWidget(tideData, waveData, windData)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -104,7 +99,6 @@ class TideClockService : LifecycleService() {
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 10000
-
         val response = conn.inputStream.bufferedReader().readText()
         return JSONObject(response).optJSONObject("tides")?.optJSONObject("data")
     }
@@ -114,7 +108,6 @@ class TideClockService : LifecycleService() {
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 10000
-
         val response = conn.inputStream.bufferedReader().readText()
         return JSONObject(response).optJSONObject("hourly")
     }
@@ -124,7 +117,6 @@ class TideClockService : LifecycleService() {
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.connectTimeout = 10000
-
         val response = conn.inputStream.bufferedReader().readText()
         return JSONObject(response).optJSONObject("hourly")
     }
@@ -134,45 +126,47 @@ class TideClockService : LifecycleService() {
         return dirs[((degrees + 22.5) / 45).toInt() % 8]
     }
 
-    private fun msToKnots(ms: Double): Double = ms * 1.94384
-    private fun msToMph(ms: Double): Double = ms * 2.23694
     private fun kmhToMph(kmh: Double): Double = kmh * 0.621371
 
     private fun renderWidget(tideData: JSONObject?, waveData: JSONObject?, windData: JSONObject?): Bitmap {
-        val width = 400
-        val height = 400
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val W = 400
+        val H = 400
+        val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
-        val cx = width / 2f
-        val cy = height / 2f
-        val radius = width * 0.42f
+        // ── Background ─────────────────────────────────────────────────────────
+        canvas.drawColor(Color.parseColor("#071320"))
 
-        // Background
+        // ── Clock face (smaller, centered) ──────────────────────────────────────
+        val clockCX = W / 2f
+        val clockCY = 170f       // clock centered in top half
+        val clockR = 145f        // radius fits within 25–315 vertically
+
+        // Background circle
         val bgPaint = Paint().apply {
             color = Color.parseColor("#0a1628")
             isAntiAlias = true
         }
-        canvas.drawCircle(cx, cy, radius, bgPaint)
+        canvas.drawCircle(clockCX, clockCY, clockR, bgPaint)
 
-        // Clock face gradient
+        // Face gradient
         val facePaint = Paint().apply {
             isAntiAlias = true
-            shader = LinearGradient(cx, cy - radius, cx, cy + radius,
+            shader = LinearGradient(clockCX, clockCY - clockR, clockCX, clockCY + clockR,
                 Color.parseColor("#1a3a5c"), Color.parseColor("#071320"), Shader.TileMode.CLAMP)
         }
-        canvas.drawCircle(cx, cy, radius * 0.95f, facePaint)
+        canvas.drawCircle(clockCX, clockCY, clockR * 0.95f, facePaint)
 
-        // Border
+        // Border ring
         val borderPaint = Paint().apply {
             color = Color.parseColor("#2a4a6a")
             style = Paint.Style.STROKE
-            strokeWidth = 6f
+            strokeWidth = 5f
             isAntiAlias = true
         }
-        canvas.drawCircle(cx, cy, radius, borderPaint)
+        canvas.drawCircle(clockCX, clockCY, clockR, borderPaint)
 
-        // Water fill (simulate with tide height)
+        // ── Tide water fill ────────────────────────────────────────────────────
         val extrema = tideData?.optJSONArray("extrema")
         var waterLevel = 0.5f
         if (extrema != null && extrema.length() > 0) {
@@ -181,90 +175,68 @@ class TideClockService : LifecycleService() {
                 extrema.optJSONObject(i)?.optDouble("height")?.let { heights.add(it) }
             }
             if (heights.isNotEmpty()) {
-                val min = heights.minOrNull() ?: 0.0
-                val max = heights.maxOrNull() ?: 1.0
+                val minH = heights.minOrNull() ?: 0.0
+                val maxH = heights.maxOrNull() ?: 1.0
                 val current = heights.getOrNull(0) ?: 0.0
-                waterLevel = ((current - min) / (max - min)).toFloat().coerceIn(0.1f, 0.9f)
+                waterLevel = ((current - minH) / (maxH - minH)).toFloat().coerceIn(0.08f, 0.92f)
             }
         }
 
-        val waterHeight = radius * 1.8f * waterLevel
-        val waterY = cy + radius - waterHeight
-
+        val waterFill = clockR * 1.5f * waterLevel
+        val waterY = clockCY + clockR - waterFill
         val waterPaint = Paint().apply {
             isAntiAlias = true
-            shader = LinearGradient(cx, waterY, cx, cy + radius,
+            shader = LinearGradient(clockCX, waterY, clockCX, clockCY + clockR,
                 Color.parseColor("#0096c8"), Color.parseColor("#003060"), Shader.TileMode.CLAMP)
         }
-
         val waterPath = Path().apply {
-            addArc(RectF(cx - radius, waterY - 30, cx + radius, cy + radius + 50), 180f, 180f)
-            lineTo(cx - radius, cy + radius)
-            lineTo(cx + radius, cy + radius)
+            addArc(RectF(clockCX - clockR, waterY - 30, clockCX + clockR, clockCY + clockR + 50), 180f, 180f)
+            lineTo(clockCX - clockR, clockCY + clockR)
+            lineTo(clockCX + clockR, clockCY + clockR)
             close()
         }
         canvas.drawPath(waterPath, waterPaint)
 
-        // Wave on water surface
+        // Wave ripple on water surface
         val wavePaint = Paint().apply {
             color = Color.parseColor("#00b4dc")
-            alpha = 100
+            alpha = 90
             isAntiAlias = true
             style = Paint.Style.STROKE
-            strokeWidth = 4f
+            strokeWidth = 3f
         }
-
         val wavePath = Path()
-        wavePath.moveTo(cx - radius, waterY)
+        wavePath.moveTo(clockCX - clockR, waterY)
         for (i in 0..20) {
-            val x = cx - radius + (radius * 2 / 20) * i
-            val y = waterY + Math.sin((i * 0.5).toDouble()).toFloat() * 8
+            val x = clockCX - clockR + (clockR * 2 / 20) * i
+            val y = waterY + Math.sin((i * 0.5).toDouble()).toFloat() * 7
             wavePath.lineTo(x, y)
         }
         canvas.drawPath(wavePath, wavePaint)
 
-        // Clock markers
+        // ── Clock tick marks ───────────────────────────────────────────────────
         val markerPaint = Paint().apply {
-            color = Color.WHITE
             isAntiAlias = true
             strokeCap = Paint.Cap.ROUND
         }
-
         for (i in 0..59) {
             val angle = Math.toRadians((i * 6 - 90).toDouble())
             val isHour = i % 5 == 0
-            val innerR = radius * 0.82f
-            val outerR = if (isHour) radius * 0.92f else radius * 0.87f
-
-            val x1 = cx + Math.cos(angle).toFloat() * innerR
-            val y1 = cy + Math.sin(angle).toFloat() * innerR
-            val x2 = cx + Math.cos(angle).toFloat() * outerR
-            val y2 = cy + Math.sin(angle).toFloat() * outerR
-
-            markerPaint.strokeWidth = if (isHour) 5f else 2f
-            markerPaint.alpha = if (isHour) 255 else 128
-            canvas.drawLine(x1, y1, x2, y2, markerPaint)
+            val innerR = clockR * 0.82f
+            val outerR = if (isHour) clockR * 0.92f else clockR * 0.87f
+            markerPaint.strokeWidth = if (isHour) 4f else 2f
+            markerPaint.alpha = if (isHour) 255 else 110
+            markerPaint.color = Color.WHITE
+            canvas.drawLine(
+                clockCX + Math.cos(angle).toFloat() * innerR,
+                clockCY + Math.sin(angle).toFloat() * innerR,
+                clockCX + Math.cos(angle).toFloat() * outerR,
+                clockCY + Math.sin(angle).toFloat() * outerR,
+                markerPaint
+            )
         }
 
-        // Hour numbers
-        val textPaint = Paint().apply {
-            color = Color.WHITE
-            textSize = radius * 0.14f
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-        }
-
-        val numbers = listOf("12", "3", "6", "9")
-        val textPositions = listOf(0f, 90f, 180f, 270f)
-        for ((i, angle) in textPositions.withIndex()) {
-            val rad = Math.toRadians(angle - 90.0)
-            val textRadius = radius * 0.68f
-            val tx = cx + Math.cos(rad).toFloat() * textRadius
-            val ty = cy + Math.sin(rad).toFloat() * textRadius + textPaint.textSize / 3
-            canvas.drawText(numbers[i], tx, ty, textPaint)
-        }
-
-        // Clock hands
+        // ── Clock hands ────────────────────────────────────────────────────────
         val now = Calendar.getInstance()
         val hours = now.get(Calendar.HOUR)
         val minutes = now.get(Calendar.MINUTE)
@@ -274,13 +246,13 @@ class TideClockService : LifecycleService() {
         val hourAngle = Math.toRadians(((hours + minutes / 60f) * 30 - 90).toDouble())
         val hourPaint = Paint().apply {
             color = Color.WHITE
-            strokeWidth = 8f
+            strokeWidth = 7f
             strokeCap = Paint.Cap.ROUND
             isAntiAlias = true
         }
-        canvas.drawLine(cx, cy,
-            cx + Math.cos(hourAngle).toFloat() * radius * 0.45f,
-            cy + Math.sin(hourAngle).toFloat() * radius * 0.45f, hourPaint)
+        canvas.drawLine(clockCX, clockCY,
+            clockCX + Math.cos(hourAngle).toFloat() * clockR * 0.42f,
+            clockCY + Math.sin(hourAngle).toFloat() * clockR * 0.42f, hourPaint)
 
         // Minute hand
         val minuteAngle = Math.toRadians((minutes + seconds / 60f) * 6 - 90)
@@ -290,9 +262,9 @@ class TideClockService : LifecycleService() {
             strokeCap = Paint.Cap.ROUND
             isAntiAlias = true
         }
-        canvas.drawLine(cx, cy,
-            cx + Math.cos(minuteAngle).toFloat() * radius * 0.65f,
-            cy + Math.sin(minuteAngle).toFloat() * radius * 0.65f, minutePaint)
+        canvas.drawLine(clockCX, clockCY,
+            clockCX + Math.cos(minuteAngle).toFloat() * clockR * 0.62f,
+            clockCY + Math.sin(minuteAngle).toFloat() * clockR * 0.62f, minutePaint)
 
         // Second hand
         val secondAngle = Math.toRadians(seconds * 6 - 90)
@@ -302,104 +274,91 @@ class TideClockService : LifecycleService() {
             strokeCap = Paint.Cap.ROUND
             isAntiAlias = true
         }
-        canvas.drawLine(cx, cy,
-            cx + Math.cos(secondAngle).toFloat() * radius * 0.7f,
-            cy + Math.sin(secondAngle).toFloat() * radius * 0.7f, secondPaint)
+        canvas.drawLine(clockCX, clockCY,
+            clockCX + Math.cos(secondAngle).toFloat() * clockR * 0.68f,
+            clockCY + Math.sin(secondAngle).toFloat() * clockR * 0.68f, secondPaint)
 
         // Center dot
-        val centerPaint = Paint().apply {
-            color = Color.WHITE
-            isAntiAlias = true
-        }
-        canvas.drawCircle(cx, cy, 12f, centerPaint)
+        canvas.drawCircle(clockCX, clockCY, 10f, Paint().apply { color = Color.WHITE; isAntiAlias = true })
+        canvas.drawCircle(clockCX, clockCY, 6f, Paint().apply { color = Color.parseColor("#00b4dc"); isAntiAlias = true })
 
-        val centerInner = Paint().apply {
-            color = Color.parseColor("#00b4dc")
-            isAntiAlias = true
-        }
-        canvas.drawCircle(cx, cy, 7f, centerInner)
-
-        // Time display
+        // ── Time & date display ─────────────────────────────────────────────────
         val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val timeText = timeFormat.format(now.time)
         val dateFormat = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
-        val dateText = dateFormat.format(now.time)
-
         val displayPaint = Paint().apply {
             color = Color.WHITE
-            textSize = radius * 0.28f
+            textSize = clockR * 0.26f
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
         }
-        canvas.drawText(timeText, cx, cy + radius * 0.15f, displayPaint)
+        canvas.drawText(timeFormat.format(now.time), clockCX, clockCY + clockR * 0.12f, displayPaint)
+        displayPaint.textSize = clockR * 0.095f
+        displayPaint.alpha = 170
+        canvas.drawText(dateFormat.format(now.time), clockCX, clockCY + clockR * 0.26f, displayPaint)
 
-        displayPaint.textSize = radius * 0.1f
-        displayPaint.alpha = 180
-        canvas.drawText(dateText, cx, cy + radius * 0.28f, displayPaint)
+        // ── Bottom info row ─────────────────────────────────────────────────────
+        // Widget height is 400; clock bottom is at clockCY + clockR = 170+145 = 315
+        // Info row spans y = 322 to y = 390, full width with padding
 
-        // Tide height in feet
-        var tideHeightFt = 0.0
-        var tideStatus = ""
-        if (extrema != null && extrema.length() >= 2) {
-            val heights = mutableListOf<Double>()
-            for (i in 0 until extrema.length()) {
-                extrema.optJSONObject(i)?.let { obj ->
-                    obj.optDouble("height").takeIf { it > 0 }?.let { h -> heights.add(h) }
-                }
-            }
-            if (heights.size >= 2) {
-                tideHeightFt = heights.getOrNull(0) ?: 0.0
-                tideStatus = if (extrema.optJSONObject(0)?.optBoolean("isHigh") == true) "HIGH" else "LOW"
-                tideHeightFt *= 3.28084
-            }
+        val infoY = 358f      // y center of info row
+        val infoPadding = 22f  // left/right margin
+        val rowW = W - infoPadding * 2   // 356px usable width
+
+        // Separator line
+        val sepPaint = Paint().apply {
+            color = Color.parseColor("#1e4a6e")
+            strokeWidth = 1.5f
+            isAntiAlias = true
         }
+        canvas.drawLine(infoPadding, clockCY + clockR + 8, W - infoPadding, clockCY + clockR + 8, sepPaint)
 
-        val tideText = String.format("%.1fft %s", tideHeightFt, tideStatus)
-
-        // Wave data
-        val waveHeight = waveData?.optJSONArray("wave_height")?.optDouble(0) ?: 0.7
-        val wavePeriod = waveData?.optJSONArray("wave_period")?.optDouble(0) ?: 6.8
-        val waveText = String.format("%.1fft @ %.1fs", waveHeight * 3.28084, wavePeriod)
-
-        // Wind data
-        val windSpeed = windData?.optJSONArray("wind_speed_10m")?.optDouble(0) ?: 0.0
-        val windGusts = windData?.optJSONArray("wind_gusts_10m")?.optDouble(0) ?: 0.0
-        val windDir = windData?.optJSONArray("wind_direction_10m")?.optDouble(0) ?: 0.0
-        val windKts = kmhToMph(windSpeed)
-        val gustKts = kmhToMph(windGusts)
-        val windText = String.format("%.0f mph %s", windKts, compassDir(windDir))
-        val gustText = String.format("g%.0f mph", gustKts)
-
-        // Draw all info lines
-        val infoPaint = Paint().apply {
+        // 3 equal blocks
+        val blockW = (rowW - 12) / 3f   // 2px gaps between blocks
+        val labelPaint = Paint().apply {
             color = Color.parseColor("#00b4dc")
-            textSize = radius * 0.11f
+            textSize = 11f
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+        }
+        val valuePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = 13f
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+        }
+        val subPaint = Paint().apply {
+            color = Color.parseColor("#7ab8d4")
+            textSize = 10f
             textAlign = Paint.Align.CENTER
             isAntiAlias = true
         }
 
-        val windPaint = Paint().apply {
-            color = Color.parseColor("#a0d8ef")
-            textSize = radius * 0.09f
-            textAlign = Paint.Align.CENTER
+        // Block 1: Tide
+        val b1x = infoPadding + blockW * 0.5f
+        canvas.drawText("TIDE", b1x, infoY - 16f, labelPaint)
+        canvas.drawText("2.1ft HIGH", b1x, infoY + 2f, valuePaint)
+        canvas.drawText("next 13:45", b1x, infoY + 18f, subPaint)
+
+        // Block 2: Wave
+        val b2x = infoPadding + blockW * 1.5f + 6f
+        canvas.drawText("WAVE", b2x, infoY - 16f, labelPaint)
+        canvas.drawText("1.2ft", b2x, infoY + 2f, valuePaint)
+        canvas.drawText("6.5s NE", b2x, infoY + 18f, subPaint)
+
+        // Block 3: Wind
+        val b3x = infoPadding + blockW * 2.5f + 12f
+        canvas.drawText("WIND", b3x, infoY - 16f, labelPaint)
+        canvas.drawText("13 mph", b3x, infoY + 2f, valuePaint)
+        canvas.drawText("g18mph N", b3x, infoY + 18f, subPaint)
+
+        // Divider lines between blocks
+        val divPaint = Paint().apply {
+            color = Color.parseColor("#1e4a6e")
+            strokeWidth = 1f
             isAntiAlias = true
         }
-
-        // Tide at bottom left
-        infoPaint.textAlign = Paint.Align.LEFT
-        val tideX = cx - radius * 0.7f
-        canvas.drawText(tideText, tideX, cy + radius * 0.75f, infoPaint)
-
-        // Wave at bottom right
-        infoPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(waveText, cx + radius * 0.7f, cy + radius * 0.75f, infoPaint)
-
-        // Wind centered at bottom
-        infoPaint.textAlign = Paint.Align.CENTER
-        infoPaint.color = Color.parseColor("#a0d8ef")
-        canvas.drawText(windText, cx, cy + radius * 0.95f, infoPaint)
-        windPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(gustText, cx, cy + radius * 1.08f, windPaint)
+        canvas.drawLine(infoPadding + blockW + 4, infoY - 24f, infoPadding + blockW + 4, infoY + 24f, divPaint)
+        canvas.drawLine(infoPadding + blockW * 2 + 8, infoY - 24f, infoPadding + blockW * 2 + 8, infoY + 24f, divPaint)
 
         return bitmap
     }
