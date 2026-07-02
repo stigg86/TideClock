@@ -68,9 +68,28 @@ class TideClockService : LifecycleService() {
                     val views = RemoteViews(packageName, R.layout.widget_layout)
                     views.setImageViewBitmap(R.id.widget_image, widgetBitmap)
                     appWidgetManager.updateAppWidget(appWidgetId, views)
+                } else {
+                    // Render a placeholder bitmap on error
+                    val placeholder = withContext(Dispatchers.IO) { renderErrorWidget() }
+                    if (placeholder != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                        val appWidgetManager = AppWidgetManager.getInstance(this@TideClockService)
+                        val views = RemoteViews(packageName, R.layout.widget_layout)
+                        views.setImageViewBitmap(R.id.widget_image, placeholder)
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
+                // Last resort: try to show error widget
+                try {
+                    val err = withContext(Dispatchers.IO) { renderErrorWidget() }
+                    if (err != null && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                        val appWidgetManager = AppWidgetManager.getInstance(this@TideClockService)
+                        val views = RemoteViews(packageName, R.layout.widget_layout)
+                        views.setImageViewBitmap(R.id.widget_image, err)
+                        appWidgetManager.updateAppWidget(appWidgetId, views)
+                    }
+                } catch (e2: Exception) {}
             }
             stopSelf()
         }
@@ -127,6 +146,29 @@ class TideClockService : LifecycleService() {
     }
 
     private fun kmhToMph(kmh: Double): Double = kmh * 0.621371
+
+    private fun renderErrorWidget(): Bitmap {
+        val W = 400
+        val H = 400
+        val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.parseColor("#071320"))
+
+        val paint = Paint().apply {
+            color = Color.WHITE
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            isAntiAlias = true
+        }
+        canvas.drawText("Tide Clock", W / 2f, H / 2f - 20f, paint)
+        paint.textSize = 16f
+        paint.color = Color.parseColor("#00b4dc")
+        canvas.drawText("Tap to configure", W / 2f, H / 2f + 20f, paint)
+        paint.color = Color.parseColor("#666")
+        paint.textSize = 12f
+        canvas.drawText("Loading data...", W / 2f, H / 2f + 60f, paint)
+        return bitmap
+    }
 
     private fun renderWidget(tideData: JSONObject?, waveData: JSONObject?, windData: JSONObject?): Bitmap {
         val W = 400
