@@ -135,6 +135,7 @@ class TideClockService : LifecycleService() {
     }
 
     private fun msToKnots(ms: Double): Double = ms * 1.94384
+    private fun msToMph(ms: Double): Double = ms * 2.23694
 
     private fun renderWidget(tideData: JSONObject?, waveData: JSONObject?, windData: JSONObject?): Bitmap {
         val width = 400
@@ -363,10 +364,10 @@ class TideClockService : LifecycleService() {
         val windSpeed = windData?.optJSONArray("wind_speed_10m")?.optDouble(0) ?: 0.0
         val windGusts = windData?.optJSONArray("wind_gusts_10m")?.optDouble(0) ?: 0.0
         val windDir = windData?.optJSONArray("wind_direction_10m")?.optDouble(0) ?: 0.0
-        val windKts = msToKnots(windSpeed)
-        val gustKts = msToKnots(windGusts)
-        val windText = String.format("%.0fkt %s", windKts, compassDir(windDir))
-        val gustText = String.format("g%.0fkt", gustKts)
+        val windKts = msToMph(windSpeed)
+        val gustKts = msToMph(windGusts)
+        val windText = String.format("%.0f mph %s", windKts, compassDir(windDir))
+        val gustText = String.format("g%.0f mph", gustKts)
 
         // Draw all info lines
         val infoPaint = Paint().apply {
