@@ -312,6 +312,39 @@ class TideClockService : LifecycleService() {
         }
         canvas.drawLine(infoPadding, clockCY + clockR + 8, W - infoPadding, clockCY + clockR + 8, sepPaint)
 
+        // ── Parse real data ────────────────────────────────────────────────────
+        // Tide
+        var tideText = "--ft --"
+        var tideSubText = "--"
+        if (extrema != null && extrema.length() >= 1) {
+            val h = (extrema.optJSONObject(0)?.optDouble("height") ?: 0.0) * 3.28084
+            val isHigh = extrema.optJSONObject(0)?.optBoolean("isHigh") ?: false
+            tideText = String.format("%.1f ft %s", h, if (isHigh) "HIGH" else "LOW")
+            if (extrema.length() >= 2) {
+                val nextTime = extrema.optJSONObject(1)?.optString("time") ?: ""
+                if (nextTime.isNotEmpty()) {
+                    try {
+                        val t = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(nextTime)
+                        tideSubText = java.text.SimpleDateFormat("HH:mm", Locale.US).format(t!!)
+                    } catch(e: Exception) { tideSubText = nextTime.takeLast(5) }
+                }
+            }
+        }
+
+        // Wave
+        val waveH = (waveData?.optJSONArray("wave_height")?.optDouble(0) ?: 0.7) * 3.28084
+        val waveP = waveData?.optJSONArray("wave_period")?.optDouble(0) ?: 6.8
+        val waveD = waveData?.optJSONArray("wave_direction")?.optDouble(0) ?: 0.0
+        val waveText = String.format("%.1f ft", waveH)
+        val waveSubText = String.format("%.1fs %s", waveP, compassDir(waveD))
+
+        // Wind
+        val windS = kmhToMph(windData?.optJSONArray("wind_speed_10m")?.optDouble(0) ?: 0.0)
+        val windG = kmhToMph(windData?.optJSONArray("wind_gusts_10m")?.optDouble(0) ?: 0.0)
+        val windD = windData?.optJSONArray("wind_direction_10m")?.optDouble(0) ?: 0.0
+        val windText = String.format("%.0f mph", windS)
+        val windSubText = String.format("g%.0fmph %s", windG, compassDir(windD))
+
         // 3 equal blocks
         val blockW = (rowW - 12) / 3f   // 2px gaps between blocks
         val labelPaint = Paint().apply {
@@ -336,20 +369,20 @@ class TideClockService : LifecycleService() {
         // Block 1: Tide
         val b1x = infoPadding + blockW * 0.5f
         canvas.drawText("TIDE", b1x, infoY - 16f, labelPaint)
-        canvas.drawText("2.1ft HIGH", b1x, infoY + 2f, valuePaint)
-        canvas.drawText("next 13:45", b1x, infoY + 18f, subPaint)
+        canvas.drawText(tideText, b1x, infoY + 2f, valuePaint)
+        canvas.drawText("next " + tideSubText, b1x, infoY + 18f, subPaint)
 
         // Block 2: Wave
         val b2x = infoPadding + blockW * 1.5f + 6f
         canvas.drawText("WAVE", b2x, infoY - 16f, labelPaint)
-        canvas.drawText("1.2ft", b2x, infoY + 2f, valuePaint)
-        canvas.drawText("6.5s NE", b2x, infoY + 18f, subPaint)
+        canvas.drawText(waveText, b2x, infoY + 2f, valuePaint)
+        canvas.drawText(waveSubText, b2x, infoY + 18f, subPaint)
 
         // Block 3: Wind
         val b3x = infoPadding + blockW * 2.5f + 12f
         canvas.drawText("WIND", b3x, infoY - 16f, labelPaint)
-        canvas.drawText("13 mph", b3x, infoY + 2f, valuePaint)
-        canvas.drawText("g18mph N", b3x, infoY + 18f, subPaint)
+        canvas.drawText(windText, b3x, infoY + 2f, valuePaint)
+        canvas.drawText(windSubText, b3x, infoY + 18f, subPaint)
 
         // Divider lines between blocks
         val divPaint = Paint().apply {
