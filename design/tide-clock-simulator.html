@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tide clock simulator</title>
+<style>
+:root{--bg:#eef2f5;--fg:#12202b;--muted:#566673;--panel:#fff;--line:#c9d4dc;--acc:#0a6fa8;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c141b;--fg:#e6eef3;--muted:#8fa3b1;--panel:#142029;--line:#27384a;--acc:#5cc8f5}}
+:root[data-theme="dark"]{--bg:#0c141b;--fg:#e6eef3;--muted:#8fa3b1;--panel:#142029;--line:#27384a;--acc:#5cc8f5}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 Georgia,"Times New Roman",serif;display:flex;flex-direction:column;align-items:center;padding:20px 16px 32px}
+h1{font-size:1.5rem;margin:0 0 4px;font-weight:600;text-align:center}
+p.sub{margin:0 0 16px;color:var(--muted);text-align:center;max-width:34em;font-size:.95rem}
+.device{background:#05090d;border-radius:50%;padding:0;box-shadow:0 0 0 6px #1c2630,0 10px 30px rgba(0,0,0,.35);line-height:0}
+canvas{display:block;border-radius:50%}
+.read{margin:18px 0 8px;font:600 1.1rem/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:center}
+.read span{color:var(--muted);font-weight:400}
+.ctl{width:100%;max-width:460px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:.92rem}
+.modes{display:flex;gap:6px;margin-bottom:12px}
+.modes button{flex:1;padding:9px 6px;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:8px;font:inherit;cursor:pointer}
+.modes button[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#fff}
+.modes button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label{display:flex;justify-content:space-between;margin-bottom:4px;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=range]:disabled{opacity:.5}
+.note{margin-top:12px;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<h1>Tide clock simulator</h1>
+<p class="sub">A 16×16 LED matrix shows the tide as rising water. A 60-LED ring around it works as an analogue clock.</p>
+<div class="device"><canvas id="c" aria-label="Simulated tide clock face"></canvas></div>
+<div class="read" id="read" aria-live="off"></div>
+<div class="ctl">
+  <div class="modes" role="group" aria-label="Simulation mode">
+    <button data-m="live" aria-pressed="true">Live</button>
+    <button data-m="fast" aria-pressed="false">Fast day</button>
+    <button data-m="manual" aria-pressed="false">Manual</button>
+  </div>
+  <label for="lv"><span>Tide level</span><span id="lvv">50%</span></label>
+  <input id="lv" type="range" min="0" max="100" value="50" disabled>
+  <p class="note">Live follows your clock with a demo tide cycle of 12 h 25 min. Fast day plays a full day in about two minutes. The tide here is a simple sine wave, not real data for any port.</p>
+</div>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+const P=12.4167,still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let S=0,k=0,mode='live',base=Date.now(),t0=performance.now(),manual=.5;
+function size(){const s=Math.min(innerWidth-32,460),d=devicePixelRatio||1;c.style.width=c.style.height=s+'px';c.width=c.height=Math.round(s*d);S=c.width;k=0.46*S/78.5}
+addEventListener('resize',size);size();
+document.querySelectorAll('.modes button').forEach(b=>b.onclick=()=>{
+  mode=b.dataset.m;base=Date.now();t0=performance.now();
+  document.querySelectorAll('.modes button').forEach(o=>o.setAttribute('aria-pressed',o===b));
+  lv.disabled=mode!=='manual';
+});
+const lv=document.getElementById('lv');
+lv.oninput=()=>{manual=lv.value/100};
+const lerp=(a,b,t)=>a+(b-a)*t,cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+function led(px,py,w,r,g,b,a,glow){
+  x.save();
+  if(a>.05){x.shadowColor=`rgb(${r},${g},${b})`;x.shadowBlur=glow*a}
+  x.fillStyle=`rgba(${r},${g},${b},${a})`;
+  x.beginPath();x.roundRect(px-w/2,py-w/2,w,w,w*.2);x.fill();x.restore();
+}
+function frame(now){
+  const simT=mode==='fast'?base+(now-t0)*720:Date.now();
+  const d=new Date(simT),h=d.getHours()%12,m=d.getMinutes(),s=d.getSeconds();
+  const hrs=simT/3.6e6,ph=2*Math.PI*hrs/P;
+  let level=mode==='manual'?manual:.5+.5*Math.cos(ph);
+  const rising=mode==='manual'?null:Math.sin(ph)<0;
+  if(mode!=='manual'){lv.value=Math.round(level*100)}
+  document.getElementById('lvv').textContent=Math.round(level*100)+'%';
+  const T=now/1000,C=S/2,pitch=10*k,sz=6.2*k,glow=7*k;
+  x.clearRect(0,0,S,S);x.fillStyle='#05090d';x.fillRect(0,0,S,S);
+  // water matrix (16x16 grid, 13-pixel disc)
+  const R=6.6,H=2*R;
+  for(let j=0;j<16;j++)for(let i=0;i<16;i++){
+    const cx=i-7.5,cy=j-7.5;
+    if(Math.hypot(cx,cy)>R)continue;
+    const u=R-cy,rip=still?0:Math.sin(i*.8+T*1.6)*.28+Math.sin(i*.45-T*1.1)*.18;
+    const W=level*H+rip,a=cl(W-u+.5);
+    const sf=cl(1-(W-u)/3.2)*a;
+    const r=Math.round(lerp(8,110,sf)),g=Math.round(lerp(60,225,sf)),b=Math.round(lerp(150,255,sf));
+    if(a<.02)led(C+cx*pitch,C+cy*pitch,sz*.8,22,30,40,.9,0);
+    else led(C+cx*pitch,C+cy*pitch,sz,r,g,b,.25+.75*a,glow);
+  }
+  // 60-LED ring
+  const rr=75.5*k,hi=h*5,mi=m;
+  for(let n=0;n<60;n++){
+    const an=n/60*2*Math.PI-Math.PI/2,px=C+Math.cos(an)*rr,py=C+Math.sin(an)*rr;
+    let col=[34,44,56],a=.9,gl=0;
+    if(n%5===0){col=[120,135,150];a=.9}
+    if(n===hi){col=[255,170,40];a=1;gl=glow*1.4}
+    if(n===mi){col=n===hi?[255,255,255]:[210,250,255];a=1;gl=glow*1.4}
+    led(px,py,n===hi||n===mi?sz*1.15:sz*.75,col[0],col[1],col[2],a,gl||0);
+  }
+  const hh=String(d.getHours()).padStart(2,'0'),mm=String(m).padStart(2,'0');
+  document.getElementById('read').innerHTML=hh+':'+mm+' <span>· tide '+Math.round(level*100)+'%'+(rising===null?'':rising?', rising':', falling')+'</span>';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
